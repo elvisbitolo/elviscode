@@ -37,8 +37,16 @@ for (const [address, prefix] of [
 
 function isBlockedAddress(address, family) {
   if (family === 6) {
-    const mapped = address.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
-    if (mapped) return blocked.check(mapped[1], "ipv4");
+    const mapped = address.match(/^::ffff:(?:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/i);
+    if (mapped) {
+      const ipv4 = mapped[1] || [
+        Number.parseInt(mapped[2], 16) >> 8,
+        Number.parseInt(mapped[2], 16) & 255,
+        Number.parseInt(mapped[3], 16) >> 8,
+        Number.parseInt(mapped[3], 16) & 255,
+      ].join(".");
+      return blocked.check(ipv4, "ipv4");
+    }
   }
   return blocked.check(address, family === 4 ? "ipv4" : "ipv6");
 }
@@ -93,17 +101,34 @@ function htmlToText(html) {
 }
 
 async function validateHost(hostname, port) {
-  const addresses = await lookup(hostname, { all: true });
-  if (addresses.length === 0) throw new Error("Host could not be resolved.");
-
-  for (const { address, family } of addresses) {
-    if (isIP(address) && isBlockedAddress(address, family)) {
-      throw new Error("That address is not allowed.");
-    }
+  const normalized = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (
+    normalized === "localhost" ||
+    normalized.endsWith(".localhost") ||
+    normalized.endsWith(".local") ||
+    normalized === "metadata" ||
+    normalized === "metadata.google.internal"
+  ) {
+    throw new Error("That host is not allowed.");
   }
 
   if (port && port !== "80" && port !== "443") {
     throw new Error("Only ports 80 and 443 are allowed.");
+  }
+
+  const literalFamily = isIP(normalized);
+  const addresses = literalFamily
+    ? [{ address: normalized, family: literalFamily }]
+    : await lookup(normalized, { all: true, verbatim: true });
+
+  if (addresses.length === 0) throw new Error("Host could not be resolved.");
+
+  // Reject a hostname if any DNS answer is private or otherwise non-public.
+  // Pin the request to the validated address to reduce DNS-rebinding exposure.
+  for (const { address, family } of addresses) {
+    if (isIP(address) && isBlockedAddress(address, family)) {
+      throw new Error("That address is not allowed.");
+    }
   }
 
   return addresses[0].address;
@@ -133,6 +158,7 @@ async function requestOnce(rawUrl, redirectsLeft) {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error("Only http and https URLs are supported.");
   }
+  if (url.username || url.password) throw new Error("URLs containing credentials are not allowed.");
 
   const address = await validateHost(url.hostname, url.port);
   const transport = url.protocol === "https:" ? https : http;
@@ -145,7 +171,7 @@ async function requestOnce(rawUrl, redirectsLeft) {
         port,
         path: url.pathname + url.search,
         method: "GET",
-        servername: url.hostname,
+        ...(isIP(url.hostname.replace(/^\[|\]$/g, "")) ? {} : { servername: url.hostname }),
         headers: {
           Host: url.host,
           Accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.1",
@@ -163,6 +189,11 @@ async function requestOnce(rawUrl, redirectsLeft) {
   });
 
   const status = response.statusCode || 0;
+  const declaredSize = Number(response.headers["content-length"] || 0);
+  if (declaredSize > MAX_BYTES) {
+    response.destroy();
+    throw new Error("Page is too large to read.");
+  }
   if (status >= 300 && status < 400 && response.headers.location) {
     response.resume();
     if (redirectsLeft === 0) throw new Error("Too many redirects.");
@@ -199,8 +230,11 @@ async function requestOnce(rawUrl, redirectsLeft) {
 }
 
 async function readLimitedText(response) {
+  const declaredSize = Number(response.headers.get("content-length") || 0);
+  if (declaredSize > MAX_BYTES) throw new Error("Page is too large to read.");
+
   const reader = response.body?.getReader();
-  if (!reader) return response.text();
+  if (!reader) throw new Error("Page reader returned an empty response.");
 
   const chunks = [];
   let size = 0;
@@ -247,6 +281,10 @@ export async function fetchRenderedPage(rawUrl) {
     throw new Error("Invalid URL.");
   }
 
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("Only http and https URLs are supported.");
+  }
+  if (url.username || url.password) throw new Error("URLs containing credentials are not allowed.");
   await validateHost(url.hostname, url.port);
 
   const controller = new AbortController();
