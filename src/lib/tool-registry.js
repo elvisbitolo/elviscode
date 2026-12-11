@@ -5,7 +5,7 @@ export const TOOLS = [
       "Search the web for a query and return titles, URLs, and snippets. Use when you need to find pages or current information and do not have a specific URL.",
     parameters: {
       type: "object",
-      properties: { query: { type: "string", description: "What to search for." } },
+      properties: { query: { type: "string", maxLength: 300, description: "What to search for." } },
       required: ["query"],
       additionalProperties: false,
     },
@@ -19,7 +19,7 @@ export const TOOLS = [
       "Fetch a public web page by URL and return its readable text. Use when you have a specific URL and expect static HTML.",
     parameters: {
       type: "object",
-      properties: { url: { type: "string", description: "An absolute http or https URL." } },
+      properties: { url: { type: "string", maxLength: 2048, description: "An absolute http or https URL." } },
       required: ["url"],
       additionalProperties: false,
     },
@@ -47,7 +47,7 @@ export const TOOLS = [
       "Execute JavaScript in a sandboxed browser iframe with console output. Use for JS calculations, data work, and verifying snippets. No network access.",
     parameters: {
       type: "object",
-      properties: { code: { type: "string", description: "JavaScript code to execute." } },
+      properties: { code: { type: "string", maxLength: 20000, description: "JavaScript code to execute." } },
       required: ["code"],
       additionalProperties: false,
     },
@@ -61,7 +61,7 @@ export const TOOLS = [
       "Execute Python in a sandboxed browser iframe via Pyodide with stdout captured. Use for Python calculations and data work. Standard library only; no network or file access.",
     parameters: {
       type: "object",
-      properties: { code: { type: "string", description: "Python code to execute." } },
+      properties: { code: { type: "string", maxLength: 20000, description: "Python code to execute." } },
       required: ["code"],
       additionalProperties: false,
     },
@@ -76,7 +76,7 @@ export const TOOLS = [
     parameters: {
       type: "object",
       properties: {
-        expression: { type: "string", description: "A math expression, e.g. sqrt(2) * pi." },
+        expression: { type: "string", maxLength: 1000, description: "A math expression, e.g. sqrt(2) * pi." },
       },
       required: ["expression"],
       additionalProperties: false,
@@ -92,7 +92,7 @@ export const TOOLS = [
     parameters: {
       type: "object",
       properties: {
-        timezone: { type: "string", description: "Optional IANA timezone. Defaults to UTC." },
+        timezone: { type: "string", maxLength: 100, description: "Optional IANA timezone. Defaults to UTC." },
       },
       additionalProperties: false,
     },
@@ -106,7 +106,7 @@ export const TOOLS = [
     parameters: {
       type: "object",
       properties: {
-        text: { type: "string", description: "Text to hash." },
+        text: { type: "string", maxLength: 50000, description: "Text to hash." },
         algorithm: {
           type: "string",
           enum: ["sha256", "sha1", "md5"],
@@ -126,7 +126,7 @@ export const TOOLS = [
     parameters: {
       type: "object",
       properties: {
-        text: { type: "string", description: "Input text or Base64 string." },
+        text: { type: "string", maxLength: 50000, description: "Input text or Base64 string." },
         operation: {
           type: "string",
           enum: ["encode", "decode"],
@@ -146,7 +146,7 @@ export const TOOLS = [
     parameters: {
       type: "object",
       properties: {
-        json: { type: "string", description: "JSON text to validate and format." },
+        json: { type: "string", maxLength: 50000, description: "JSON text to validate and format." },
         indent: { type: "integer", description: "Spaces per level, 0 to 8. Defaults to 2." },
       },
       required: ["json"],
@@ -178,8 +178,8 @@ export const TOOLS = [
       type: "object",
       properties: {
         value: { type: "number", description: "Numeric value to convert." },
-        from: { type: "string", description: "Source unit, e.g. km, lb, c, MiB, h." },
-        to: { type: "string", description: "Target unit, e.g. mi, kg, f, GB, min." },
+        from: { type: "string", maxLength: 32, description: "Source unit, e.g. km, lb, c, MiB, h." },
+        to: { type: "string", maxLength: 32, description: "Target unit, e.g. mi, kg, f, GB, min." },
       },
       required: ["value", "from", "to"],
       additionalProperties: false,

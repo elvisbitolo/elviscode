@@ -16,7 +16,9 @@ A lightweight ChatGPT-style chat app for coding and authorized security work. Th
 - `calculate`, `convert_units`, `get_time`, `hash_text`, `base64`, `format_json`, and `generate_uuid` — local server-side utilities for common tasks.
 - Tool metadata is centralized in one registry, so adding a tool requires one entry plus its executor.
 - Chat history, preferences, and usage estimates are saved in the browser.
-- Optional password gate, per-instance rate limiting, and optional Upstash Redis for shared limits.
+- Optional password gate with signed, expiring sessions.
+- Upstash Redis-backed shared rate limits. Production requests fail closed if Redis is not configured or unavailable; local in-memory limits are development-only.
+- Bounded request bodies, strict tool argument validation, response-size limits, and SSRF protections for direct page fetching.
 - Vercel Web Analytics page views and privacy-safe custom usage events.
 
 ## Setup
@@ -31,7 +33,7 @@ A lightweight ChatGPT-style chat app for coding and authorized security work. Th
    UPSTASH_REDIS_REST_URL=
    UPSTASH_REDIS_REST_TOKEN=
    ```
-   Leave `APP_PASSWORD` empty to disable the login screen. Leave the Upstash values empty to use local in-memory rate limits.
+   Leave `APP_PASSWORD` empty to disable the login screen. Configure both Upstash values for production. Production API requests are rejected when Redis is missing or unavailable; local in-memory rate limits are only used outside production.
 3. Install and run:
    ```bash
    npm install
@@ -58,6 +60,14 @@ Add the same variables under Project → Settings → Environment Variables, the
 - `src/lib/session.js` / `src/lib/rate-limit.js` — access controls.
 - `src/components/Markdown.jsx` — response rendering.
 - `src/app/page.js` — the chat interface and saved history.
+
+## Security and privacy notes
+
+- Set a unique, high-entropy `APP_PASSWORD` (at least 16 characters) if the access gate is enabled. Session cookies are HTTP-only, signed, and expire after 24 hours.
+- If an earlier value from `.env.example` was ever used as the deployed password, rotate it in Vercel immediately. Replacing the example file does not remove historical Git commits.
+- Configure Upstash Redis before deploying to production. The API intentionally fails closed rather than silently disabling rate limits during Redis outages.
+- Chat prompts and attached text are sent to Groq for model processing. Web search and rendered-page reading may send queries or URLs to their respective providers. Do not submit secrets or sensitive personal data.
+- Chat history and preferences remain in browser storage; they are not server-synced or encrypted by this app.
 
 ## Checks
 

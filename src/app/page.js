@@ -88,7 +88,8 @@ async function consumeEvents(response, handler) {
 }
 
 export default function Home() {
-  const [auth, setAuth] = useState({ loading: true, required: false, unlocked: false });
+  const [auth, setAuth] = useState({ loading: true, required: false, unlocked: false, error: false });
+  const [sessionRetry, setSessionRetry] = useState(0);
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [chats, setChats] = useState([]);
@@ -115,17 +116,36 @@ export default function Home() {
   const messages = useMemo(() => activeChat?.messages || [], [activeChat]);
 
   useEffect(() => {
-    fetch("/api/session")
-      .then((response) => response.json())
-      .then((data) =>
-        setAuth({
-          loading: false,
-          required: Boolean(data.required),
-          unlocked: Boolean(data.unlocked),
-        })
-      )
-      .catch(() => setAuth({ loading: false, required: false, unlocked: true }));
-  }, []);
+    let active = true;
+
+    async function loadSession() {
+      try {
+        const response = await fetch("/api/session", { cache: "no-store" });
+        if (!response.ok) throw new Error("Session check failed.");
+
+        const data = await response.json();
+        if (typeof data.required !== "boolean" || typeof data.unlocked !== "boolean") {
+          throw new Error("Invalid session response.");
+        }
+
+        if (active) {
+          setAuth({
+            loading: false,
+            required: data.required,
+            unlocked: data.unlocked,
+            error: false,
+          });
+        }
+      } catch {
+        if (active) setAuth({ loading: false, required: false, unlocked: false, error: true });
+      }
+    }
+
+    loadSession();
+    return () => {
+      active = false;
+    };
+  }, [sessionRetry]);
 
   useEffect(() => {
     if (auth.loading || !auth.unlocked || restoredRef.current) return;
@@ -529,6 +549,30 @@ export default function Home() {
     return (
       <div className={styles.gate}>
         <div className={styles.gateCard}>Loading...</div>
+      </div>
+    );
+  }
+
+  if (auth.error) {
+    return (
+      <div className={styles.gate}>
+        <div className={styles.gateCard} role="alert" aria-live="assertive">
+          <span className={styles.welcomeLogo}>E</span>
+          <h1 className={styles.gateTitle}>Session unavailable</h1>
+          <p className={styles.gateText}>
+            ElvisCode could not verify your access. Your chats remain locked until the session check succeeds.
+          </p>
+          <button
+            type="button"
+            className={styles.gateButton}
+            onClick={() => {
+              setAuth({ loading: true, required: false, unlocked: false, error: false });
+              setSessionRetry((current) => current + 1);
+            }}
+          >
+            Retry
+          </button>
+        </div>
       </div>
     );
   }

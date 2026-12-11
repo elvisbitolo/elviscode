@@ -3,6 +3,8 @@ import { executeServerTool } from "../../../lib/tool-executors";
 import { buildSystemPrompt } from "../../../lib/system-prompt";
 import { isUnlocked } from "../../../lib/session";
 import { clientKey, rateLimit } from "../../../lib/rate-limit";
+import { readJsonBody } from "../../../lib/request-body";
+import { validateToolArguments } from "../../../lib/tool-validation";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const MAX_ROUNDS = 6;
@@ -122,8 +124,11 @@ export async function POST(request) {
   const limit = await rateLimit(`chat:${clientKey(request)}`, 20, 60_000);
   if (!limit.ok) {
     return Response.json(
-      { error: "Rate limit reached. Try again shortly." },
-      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } }
+      { error: limit.unavailable ? "Chat is temporarily unavailable." : "Rate limit reached. Try again shortly." },
+      {
+        status: limit.unavailable ? 503 : 429,
+        headers: { "Retry-After": String(limit.retryAfter) },
+      }
     );
   }
 
@@ -131,19 +136,12 @@ export async function POST(request) {
     return Response.json({ error: "Content-Type must be application/json." }, { status: 415 });
   }
 
-  const declaredLength = Number(request.headers.get("content-length") || 0);
-  if (declaredLength > MAX_BODY_BYTES) {
-    return Response.json({ error: "Request is too large." }, { status: 413 });
+  const parsedBody = await readJsonBody(request, MAX_BODY_BYTES);
+  if (!parsedBody.ok) {
+    return Response.json({ error: parsedBody.error }, { status: parsedBody.status });
   }
-
-  let body;
-  try {
-    const rawBody = await request.text();
-    if (new TextEncoder().encode(rawBody).length > MAX_BODY_BYTES) {
-      return Response.json({ error: "Request is too large." }, { status: 413 });
-    }
-    body = JSON.parse(rawBody);
-  } catch {
+  const body = parsedBody.value;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     return Response.json({ error: "Invalid request body." }, { status: 400 });
   }
 
@@ -335,27 +333,19 @@ export async function POST(request) {
               continue;
             }
 
+            const validationError = validateToolArguments(tool, args);
+            if (validationError) {
+              current.push(toolResult(id, { ok: false, error: validationError }));
+              continue;
+            }
+
             if (tool.executor === "client") {
-              if (typeof args.code !== "string" || args.code.length > MAX_TOOL_CODE_CHARS) {
+              if (args.code.length > MAX_TOOL_CODE_CHARS) {
                 current.push(toolResult(id, { ok: false, error: "Code is invalid or too long." }));
                 continue;
               }
               pending.push({ id, name, code: args.code });
               statusTexts.push(tool.status);
-              continue;
-            }
-
-            const required = tool.parameters.required || [];
-            const missing = required.filter(
-              (key) => args[key] === undefined || args[key] === null || args[key] === ""
-            );
-            if (missing.length > 0) {
-              current.push(toolResult(id, { ok: false, error: `Missing argument: ${missing.join(", ")}` }));
-              continue;
-            }
-
-            if (typeof args.url === "string" && args.url.length > 2_048) {
-              current.push(toolResult(id, { ok: false, error: "Invalid URL argument." }));
               continue;
             }
 

@@ -7,7 +7,17 @@ const bootstrap = `<!doctype html>
 (async function () {
   let pyodide = null;
   let output = [];
-  const write = (text) => { output.push(String(text)); };
+  let outputSize = 0;
+  const MAX_OUTPUT_CHARS = 8000;
+  const pushOutput = (text) => {
+    const value = String(text);
+    const remaining = MAX_OUTPUT_CHARS - outputSize;
+    if (remaining <= 0) return;
+    const chunk = value.slice(0, remaining);
+    output.push(chunk);
+    outputSize += chunk.length;
+  };
+  const write = pushOutput;
 
   try {
     pyodide = await loadPyodide({
@@ -26,15 +36,16 @@ const bootstrap = `<!doctype html>
     if (!data || data.type !== "elviscode-python-run") return;
 
     output = [];
+    outputSize = 0;
     try {
       const value = await pyodide.runPythonAsync(data.code);
-      if (typeof value !== "undefined" && value !== null) output.push(String(value));
+      if (typeof value !== "undefined" && value !== null) pushOutput(value);
       parent.postMessage(
         { type: "elviscode-python-result", id: data.id, ok: true, output: output.join("\\n") },
         "*"
       );
     } catch (error) {
-      output.push(String(error));
+      pushOutput(String(error));
       parent.postMessage(
         { type: "elviscode-python-result", id: data.id, ok: false, output: output.join("\\n") },
         "*"
@@ -124,8 +135,18 @@ export async function runInPython(code) {
 
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
+      const timeoutResult = { ok: false, output: "Python execution timed out after 20 seconds. The interpreter was restarted." };
       frame.pending.delete(id);
-      resolve({ ok: false, output: "Python execution timed out after 20 seconds." });
+      // A timed-out Pyodide task cannot be safely interrupted. Destroy its
+      // worker frame so it cannot consume resources or block later executions.
+      frame.iframe.remove();
+      if (state === frame) state = null;
+      for (const pending of frame.pending.values()) {
+        clearTimeout(pending.timer);
+        pending.resolve({ ok: false, output: "Python interpreter restarted after another task timed out." });
+      }
+      frame.pending.clear();
+      resolve(timeoutResult);
     }, 20_000);
 
     frame.pending.set(id, { resolve, timer });
