@@ -7,7 +7,7 @@
     "build": "npm test && npm run lint && next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-default-type=module --test"
+    "test": "node --test"
   },
   "dependencies": {
     "@upstash/redis": "^1.41.0",
@@ -24,5 +24,6 @@
     "babel-plugin-react-compiler": "1.0.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.6"
-  }
+  },
+  "type": "module"
 }
