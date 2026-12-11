@@ -3,6 +3,16 @@ const bootstrap = `<!doctype html>
 <script>
 (function () {
   const outputs = [];
+  const MAX_OUTPUT_CHARS = 8000;
+  let outputSize = 0;
+  const pushOutput = (value) => {
+    const text = String(value);
+    const remaining = MAX_OUTPUT_CHARS - outputSize;
+    if (remaining <= 0) return;
+    const chunk = text.slice(0, remaining);
+    outputs.push(chunk);
+    outputSize += chunk.length;
+  };
   const format = (value) => {
     if (typeof value === "string") return value;
     if (typeof value === "undefined") return "undefined";
@@ -25,19 +35,20 @@ const bootstrap = `<!doctype html>
     if (!data || data.type !== "elviscode-run") return;
 
     outputs.length = 0;
+    outputSize = 0;
     try {
       const runner = new Function(
         "console",
         '"use strict"; return (async () => {\\n' + data.code + "\\n})();"
       );
       const value = await runner(sandboxConsole);
-      if (typeof value !== "undefined") outputs.push(format(value));
+      if (typeof value !== "undefined") pushOutput(format(value));
       parent.postMessage(
         { type: "elviscode-result", id: data.id, ok: true, output: outputs.join("\\n") },
         "*"
       );
     } catch (error) {
-      outputs.push(String((error && error.stack) || error));
+      pushOutput(String((error && error.stack) || error));
       parent.postMessage(
         { type: "elviscode-result", id: data.id, ok: false, output: outputs.join("\\n") },
         "*"
