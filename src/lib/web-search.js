@@ -1,3 +1,36 @@
+async function readResponseLimitedText(response, maxBytes) {
+  const declaredSize = Number(response.headers.get("content-length") || 0);
+  if (declaredSize > maxBytes) throw new Error("Search response is too large.");
+
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Search service returned an empty response.");
+
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error("Search response is too large.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 import { decodeEntities } from "./web-fetch.js";
 
 function cleanText(value) {
@@ -91,7 +124,7 @@ async function searchWithJina(query) {
     return {
       source: "Jina Search",
       results: [],
-      text: (await response.text()).slice(0, 16000),
+      text: (await readResponseLimitedText(response, 600_000)).slice(0, 16000),
     };
   } catch (error) {
     if (error.name === "AbortError") throw new Error("Search took too long.");
@@ -115,7 +148,7 @@ async function searchWithBing(query) {
     );
     if (!response.ok) throw new Error(`Search returned HTTP ${response.status}.`);
 
-    const results = parseBingRss((await response.text()).slice(0, 600_000));
+    const results = parseBingRss(await readResponseLimitedText(response, 600_000));
     if (results.length === 0) throw new Error("No search results found.");
     return formatResults(results, "Bing RSS", query);
   } catch (error) {
@@ -137,7 +170,7 @@ async function searchWithDuckDuckGo(query) {
     });
     if (!response.ok) throw new Error(`Search returned HTTP ${response.status}.`);
 
-    const results = parseDuckDuckGo((await response.text()).slice(0, 600_000));
+    const results = parseDuckDuckGo(await readResponseLimitedText(response, 600_000));
     if (results.length === 0) throw new Error("No search results found.");
     return formatResults(results, "DuckDuckGo", query);
   } catch (error) {
